@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TovaCore Admin Panel — Quản Lý Key, Khách Hàng &amp; Plugin</title>
+    <link rel="icon" type="image/png" href="./assets/favicon.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./css/admin.css">
+</head>
+<body>
+    <!-- MÀN HÌNH ĐĂNG NHẬP ADMIN -->
+    <section id="loginView" class="login-screen">
+        <div class="login-card">
+            <div class="logo-box">
+                <img src="./assets/tovacore-logo.png" alt="TovaCore Logo">
+            </div>
+            <h1 class="gradient-title" style="font-size: 24px; font-weight: 800; margin-bottom: 6px;">TovaCore Admin</h1>
+            <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 22px;">
+                Đồng bộ trực tiếp với <strong>store.topmc.asia</strong> &amp; Cloudflare D1
+            </p>
+
+            <div id="loginErrorBox" class="alert-err" style="display: none;"></div>
+
+            <form id="adminLoginForm">
+                <div class="form-group">
+                    <label for="adminPassInput">Mật khẩu Quản trị (Admin Password)</label>
+                    <input type="password" id="adminPassInput" class="form-input" placeholder="Nhập mật khẩu Admin..." autocomplete="current-password" required>
+                </div>
+                <button type="submit" id="adminLoginSubmit" class="btn btn-primary btn-block" style="padding: 12px;">
+                    🔐 Đăng Nhập Admin Panel
+                </button>
+            </form>
+        </div>
+    </section>
+
+    <!-- GIAO DIỆN QUẢN TRỊ CHÍNH -->
+    <div id="dashboardView" style="display: none;">
+        <header class="navbar">
+            <div class="brand">
+                <div class="brand-logo-sm">
+                    <img src="./assets/tovacore-logo.png" alt="TovaCore">
+                </div>
+                <div>
+                    <strong class="gradient-title" style="font-size: 18px;">TovaCore Admin Panel</strong>
+                    <span class="brand-sub">Đồng bộ thời gian thực • store.topmc.asia ↔ D1</span>
+                </div>
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <a href="https://store.topmc.asia/" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm">🏪 Mở Cửa Hàng</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="openPassBtn">🔑 Đổi mật khẩu</button>
+                <button type="button" class="btn btn-danger btn-sm" id="adminLogoutBtn">🚪 Đăng xuất</button>
+            </div>
+        </header>
+
+        <main class="container">
+            <!-- Banner cảnh báo Key bị Leak -->
+            <div id="leakGlobalBanner" class="leak-banner">
+                <div>
+                    <strong style="font-size: 14px;">🚨 CẢNH BÁO: PHÁT HIỆN <span id="bannerLeakCount">0</span> KEY BỊ LEAK ĐÃ TỰ ĐỘNG KHÓA!</strong>
+                    <div style="font-size: 12px; color: #FECACA; margin-top: 2px;">Các key rò rỉ đang bị khóa ở trạng thái LOCKED_LEAK.</div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="filterLeakBtn">🔍 Lọc Key Leak</button>
+            </div>
+
+            <!-- Thống kê tổng quan -->
+            <section class="stats-grid">
+                <div class="stat-card"><div><h3 id="statTotalKeys">0</h3><p>Tổng số Keys</p></div><span style="font-size:26px;">🔑</span></div>
+                <div class="stat-card"><div><h3 id="statActiveKeys" style="color:#6EE7B7;">0</h3><p>Đang hoạt động</p></div><span style="font-size:26px;">✅</span></div>
+                <div class="stat-card" id="statLeakCard"><div><h3 id="statLeakKeys" style="color:#FCA5A5;">0</h3><p>Khóa do Leak</p></div><span style="font-size:26px;">🚨</span></div>
+                <div class="stat-card"><div><h3 id="statCustomers" style="color:#7DD3FC;">0</h3><p>Tài khoản khách</p></div><span style="font-size:26px;">👥</span></div>
+                <div class="stat-card"><div><h3 id="statPendingOrders" style="color:var(--gold);">0</h3><p>Đơn VietQR chờ duyệt</p></div><span style="font-size:26px;">💳</span></div>
+            </section>
+
+            <!-- Điều hướng Tab -->
+            <div class="tabs-bar">
+                <button type="button" class="tab-btn active" data-tab="keys">🔑 Quản Lý Keys</button>
+                <button type="button" class="tab-btn" data-tab="customers">👥 Khách Hàng &amp; Coin</button>
+                <button type="button" class="tab-btn" data-tab="orders">💳 Duyệt Đơn VietQR (<span id="pendingOrdersTabBadge">0</span>)</button>
+                <button type="button" class="tab-btn" data-tab="plugin" id="pluginTabBtn">📦 Cập Nhật Plugin</button>
+            </div>
+
+            <!-- TAB 1: QUẢN LÝ KEYS -->
+            <section id="pane-keys" class="tab-pane active">
+                <div class="toolbar">
+                    <input type="text" id="keySearchInput" class="search-input" placeholder="Tìm theo mã Key, Chủ sở hữu, Gmail khách, Trạng thái, IP...">
+                    <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                        <button type="button" class="btn btn-secondary" id="refreshAllBtn">🔄 Làm mới</button>
+                        <button type="button" class="btn btn-primary" id="openCreateKeyBtn">➕ Tạo Key &amp; Add vào Gmail</button>
+                    </div>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#ID</th>
+                                <th>Mã Key</th>
+                                <th>Chủ sở hữu &amp; Gmail Khách</th>
+                                <th>Server ID</th>
+                                <th>Trạng thái &amp; Leak</th>
+                                <th>Hạn dùng</th>
+                                <th>IP cuối</th>
+                                <th>Thao tác</th>
+                            </tr>
+                        </thead>
+                        <tbody id="keysTableBody">
+                            <tr><td colspan="8" style="text-align:center; padding:32px; color:var(--text-muted);">Đang tải dữ liệu...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- TAB 2: KHÁCH HÀNG & COIN -->
+            <section id="pane-customers" class="tab-pane">
+                <div class="toolbar">
+                    <input type="text" id="customerSearchInput" class="search-input" placeholder="Tìm theo tên tài khoản hoặc Gmail khách...">
+                    <button type="button" class="btn btn-secondary" id="refreshCustomersBtn">🔄 Làm mới danh sách</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#ID</th>
+                                <th>Tài khoản</th>
+                                <th>Gmail Đăng Ký</th>
+                                <th>Số dư Coin</th>
+                                <th>Số Key đang giữ</th>
+                                <th>Ngày đăng ký</th>
+                                <th>Thao tác nhanh</th>
+                            </tr>
+                        </thead>
+                        <tbody id="customersTableBody">
+                            <tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Đang tải danh sách khách hàng...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- TAB 3: ĐƠN VIETQR CHỜ DUYỆT -->
+            <section id="pane-orders" class="tab-pane">
+                <div class="toolbar">
+                    <div style="font-size: 13.5px; color: var(--text-muted);">
+                        Đơn VietQR do khách tạo trên <strong>store.topmc.asia</strong> — bấm <strong>✅ Duyệt đơn</strong> để tự cộng Coin / cấp Key / gia hạn ngay!
+                    </div>
+                    <button type="button" class="btn btn-secondary" id="refreshOrdersBtn">🔄 Làm mới đơn</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Mã Đơn</th>
+                                <th>Khách hàng (Gmail)</th>
+                                <th>Loại đơn / Gói</th>
+                                <th>Số tiền</th>
+                                <th>Trạng thái</th>
+                                <th>Thời gian</th>
+                                <th>Duyệt đơn</th>
+                            </tr>
+                        </thead>
+                        <tbody id="ordersTableBody">
+                            <tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Đang tải danh sách đơn...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- TAB 4: CẬP NHẬT & UPLOAD PLUGIN (.JAR) -->
+            <section id="pane-plugin" class="tab-pane">
+                <div class="panel-box">
+                    <h2 style="font-size: 18px; font-weight: 800; color: var(--gold); margin-bottom: 6px;">⬆️ Upload &amp; Phát Hành Bản Cập Nhật Plugin (.jar)</h2>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">
+                        Tải trực tiếp tệp <code>.jar</code> mới lên Cloudflare D1 (tối đa 35 MB). Khách hàng trên <strong>store.topmc.asia</strong> sẽ tự động thấy phiên bản mới và tải trực tiếp tệp mới nhất!
+                    </p>
+
+                    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                        <div class="form-group">
+                            <label for="pluginVerInput">Phiên bản mới (VD: 1.2.5)</label>
+                            <input type="text" id="pluginVerInput" class="form-input" placeholder="1.2.5">
+                        </div>
+                        <div class="form-group">
+                            <label for="pluginMcInput">Hỗ trợ Minecraft</label>
+                            <input type="text" id="pluginMcInput" class="form-input" value="Paper / Folia 26.3">
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="pluginFileInput">Chọn tệp Plugin (.jar) từ máy (tối đa 35 MB)</label>
+                        <input type="file" id="pluginFileInput" class="form-input" accept=".jar,application/java-archive">
+                        <div id="pluginFileMeta" style="font-size: 12px; color: #7DD3FC; margin-top: 5px;"></div>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="pluginExtUrlInput">Hoặc dán Link tải ngoài (chỉ dùng nếu không upload tệp .jar ở trên)</label>
+                        <input type="url" id="pluginExtUrlInput" class="form-input" placeholder="https://... (để trống nếu đã chọn tệp .jar)">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="pluginChangelogInput">Nội dung cập nhật (Changelog hiển thị cho khách)</label>
+                        <textarea id="pluginChangelogInput" class="form-input" rows="3" placeholder="- Sửa lỗi...&#10;- Tối ưu hiệu năng..."></textarea>
+                    </div>
+
+                    <div id="pluginProgressBox" class="progress-box">
+                        <div style="display: flex; justify-content: space-between; font-size: 12.5px;">
+                            <span id="pluginProgressText">Đang chuẩn bị...</span>
+                            <strong id="pluginProgressPct" style="color: var(--gold);">0%</strong>
+                        </div>
+                        <div class="progress-track"><div id="pluginProgressFill" class="progress-fill"></div></div>
+                    </div>
+
+                    <button type="button" id="uploadPluginBtn" class="btn btn-primary btn-block" style="padding: 12px;">
+                        ⬆️ Upload &amp; Phát Hành Phiên Bản Mới
+                    </button>
+                </div>
+
+                <div class="panel-box">
+                    <h3 style="font-size: 16px; font-weight: 800; margin-bottom: 12px;">🗂️ Danh Sách Các Phiên Bản Đã Upload</h3>
+                    <div id="pluginReleasesList" style="color: var(--text-muted); font-size: 13px;">Đang tải...</div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <datalist id="customerEmailDatalist"></datalist>
+
+    <!-- MODAL TẠO KEY MỚI & ADD VÀO GMAIL KHÁCH -->
+    <div id="createKeyModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h2>➕ Tạo Key &amp; Add vào Gmail Khách</h2>
+                <button type="button" class="modal-close" data-close-modal="createKeyModal">×</button>
+            </div>
+            <form id="createKeyForm">
+                <div class="form-group">
+                    <label for="createEmailInput">📧 Gmail khách đã đăng ký trên store.topmc.asia (tùy chọn)</label>
+                    <input type="email" id="createEmailInput" class="form-input" list="customerEmailDatalist" placeholder="khachhang@gmail.com">
+                </div>
+                <div class="form-group">
+                    <label for="createPlanInput">Tên gói hiển thị cho khách</label>
+                    <input type="text" id="createPlanInput" class="form-input" placeholder="VD: Gói 30 ngày / Gói Vĩnh Viễn (tự động nếu để trống)">
+                </div>
+                <div class="form-group">
+                    <label for="createOwnerInput">Tên chủ sở hữu / Server</label>
+                    <input type="text" id="createOwnerInput" class="form-input" placeholder="Tự lấy username khách nếu đã nhập Gmail">
+                </div>
+                <div class="form-group">
+                    <label for="createCustomKeyInput">Mã Key tùy chọn (để trống để tự sinh)</label>
+                    <input type="text" id="createCustomKeyInput" class="form-input mono" placeholder="TOVA-XXXX-XXXX-XXXX-XXXX">
+                </div>
+                <div class="form-group">
+                    <label for="createExpiryInput">Thời hạn sử dụng (để trống = Vĩnh Viễn)</label>
+                    <input type="datetime-local" id="createExpiryInput" class="form-input">
+                    <div class="preset-row">
+                        <button type="button" class="preset-chip" data-add-days="7" data-target="createExpiryInput">+7 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="30" data-target="createExpiryInput">+30 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="90" data-target="createExpiryInput">+90 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="180" data-target="createExpiryInput">+180 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="0" data-target="createExpiryInput">♾️ Vĩnh Viễn</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="createNoteInput">Ghi chú</label>
+                    <textarea id="createNoteInput" class="form-input" rows="2" placeholder="Ghi chú thêm..."></textarea>
+                </div>
+                <button type="submit" id="createKeySubmit" class="btn btn-primary btn-block">✅ Tạo Key Ngay</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL GÁN GMAIL CHO KEY CÓ SẴN -->
+    <div id="assignEmailModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h2>📧 Gán Key Vào Tài Khoản Khách</h2>
+                <button type="button" class="modal-close" data-close-modal="assignEmailModal">×</button>
+            </div>
+            <form id="assignEmailForm">
+                <div class="form-group">
+                    <label>Mã Key</label>
+                    <input type="text" id="assignKeyInput" class="form-input mono" readonly>
+                </div>
+                <div class="form-group">
+                    <label for="assignEmailInput">Gmail khách đăng ký (để trống để gỡ liên kết)</label>
+                    <input type="email" id="assignEmailInput" class="form-input" list="customerEmailDatalist" placeholder="khachhang@gmail.com">
+                </div>
+                <div class="form-group">
+                    <label for="assignPlanInput">Tên gói hiển thị trong Panel khách</label>
+                    <input type="text" id="assignPlanInput" class="form-input" placeholder="Gói 30 ngày / Gói Vĩnh Viễn">
+                </div>
+                <div style="display: flex; gap: 8px;">
+                    <button type="button" id="unlinkEmailBtn" class="btn btn-danger">Gỡ Gmail</button>
+                    <button type="submit" id="assignEmailSubmit" class="btn btn-primary" style="flex:1;">💾 Lưu Gán Gmail</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL SỬA / GIA HẠN KEY -->
+    <div id="editKeyModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h2>✏️ Sửa &amp; Gia Hạn Key</h2>
+                <button type="button" class="modal-close" data-close-modal="editKeyModal">×</button>
+            </div>
+            <form id="editKeyForm">
+                <div class="form-group">
+                    <label>Mã Key</label>
+                    <input type="text" id="editKeyInput" class="form-input mono" readonly>
+                </div>
+                <div class="form-group">
+                    <label for="editOwnerInput">Chủ sở hữu / Server</label>
+                    <input type="text" id="editOwnerInput" class="form-input">
+                </div>
+                <div class="form-group">
+                    <label for="editExpiryInput">Hạn dùng (để trống = Vĩnh Viễn)</label>
+                    <input type="datetime-local" id="editExpiryInput" class="form-input">
+                    <div class="preset-row">
+                        <button type="button" class="preset-chip" data-add-days="30" data-target="editExpiryInput">+30 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="90" data-target="editExpiryInput">+90 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="180" data-target="editExpiryInput">+180 ngày</button>
+                        <button type="button" class="preset-chip" data-add-days="0" data-target="editExpiryInput">♾️ Vĩnh Viễn</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="editStatusInput">Trạng thái</label>
+                    <select id="editStatusInput" class="form-input">
+                        <option value="ACTIVE">ACTIVE (Hoạt động)</option>
+                        <option value="LOCKED_LEAK">LOCKED_LEAK (Khóa do Leak)</option>
+                        <option value="DISABLED">DISABLED (Vô hiệu hóa)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="editNoteInput">Ghi chú</label>
+                    <textarea id="editNoteInput" class="form-input" rows="2"></textarea>
+                </div>
+                <button type="submit" id="editKeySubmit" class="btn btn-primary btn-block">💾 Lưu Thay Đổi</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL CỘNG / TRỪ COIN CHO KHÁCH -->
+    <div id="adjustCoinModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h2>🪙 Cộng / Trừ Coin Tài Khoản Khách</h2>
+                <button type="button" class="modal-close" data-close-modal="adjustCoinModal">×</button>
+            </div>
+            <form id="adjustCoinForm">
+                <div class="form-group">
+                    <label>Gmail khách</label>
+                    <input type="email" id="coinEmailInput" class="form-input" readonly>
+                </div>
+                <div class="form-group">
+                    <label for="coinDeltaInput">Số Coin thay đổi (số dương để cộng, số âm để trừ)</label>
+                    <input type="number" id="coinDeltaInput" class="form-input mono" placeholder="VD: 100000 hoặc -50000" required>
+                    <div class="preset-row">
+                        <button type="button" class="preset-chip" data-set-coin="50000">+50.000</button>
+                        <button type="button" class="preset-chip" data-set-coin="100000">+100.000</button>
+                        <button type="button" class="preset-chip" data-set-coin="200000">+200.000</button>
+                        <button type="button" class="preset-chip" data-set-coin="500000">+500.000</button>
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label for="coinDescInput">Lý do / Ghi chú</label>
+                    <input type="text" id="coinDescInput" class="form-input" placeholder="VD: Duyệt chuyển khoản ngân hàng">
+                </div>
+                <button type="submit" id="adjustCoinSubmit" class="btn btn-primary btn-block">💾 Cập Nhật Số Dư Coin</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL ĐỔI MẬT KHẨU ADMIN -->
+    <div id="passModal" class="modal-overlay">
+        <div class="modal-box">
+            <div class="modal-head">
+                <h2>🔑 Đổi Mật Khẩu Admin</h2>
+                <button type="button" class="modal-close" data-close-modal="passModal">×</button>
+            </div>
+            <form id="changePassForm">
+                <div class="form-group">
+                    <label for="curPassInput">Mật khẩu hiện tại</label>
+                    <input type="password" id="curPassInput" class="form-input" required>
+                </div>
+                <div class="form-group">
+                    <label for="newPassInput">Mật khẩu mới (tối thiểu 10 ký tự)</label>
+                    <input type="password" id="newPassInput" class="form-input" minlength="10" required>
+                </div>
+                <button type="submit" id="changePassSubmit" class="btn btn-primary btn-block">💾 Lưu Mật Khẩu Mới</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="./js/config.js"></script>
+    <script src="./js/admin.js"></script>
+</body>
+</html>
