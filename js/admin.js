@@ -343,7 +343,7 @@
             String(c.email || "").toLowerCase().includes(q)
         );
         if (!list.length) {
-            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Chưa có tài khoản khách nào đăng ký trên store.topmc.asia.</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Chưa có tài khoản khách nào đăng ký trên store.tovasmp.net.</td></tr>`;
             return;
         }
         tbody.innerHTML = list.map(c => `
@@ -580,7 +580,7 @@
                 return;
             }
 
-            setProg(100, `✅ Hoàn tất! Bản v${version} đã mở tải ngay trên store.topmc.asia`);
+            setProg(100, `✅ Hoàn tất! Bản v${version} đã mở tải ngay trên store.tovasmp.net`);
             showToast(finRes.data.message, "success");
             fileInp.value = "";
             document.getElementById("pluginFileMeta").textContent = "";
