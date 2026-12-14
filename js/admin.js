@@ -10,8 +10,10 @@
     let allSellers = [];
     let allBoostPackages = [];
     let allBoostOrders = [];
+    let allAdminCoinLogs = [];
     let allOrders = [];
     let allReleases = [];
+    let giveCoinMode = "add";
     const revealedSids = new Set();
 
     function apiBase() {
@@ -165,13 +167,14 @@
     // ==================== LOAD ALL SYNCED DATA ====================
 
     async function loadAllData() {
-        const [kRes, cRes, sRes, bRes, oRes, rRes] = await Promise.all([
+        const [kRes, cRes, sRes, bRes, oRes, rRes, clRes] = await Promise.all([
             apiFetch("/api/admin/keys"),
             apiFetch("/api/admin/customers"),
             apiFetch("/api/admin/sellers"),
             apiFetch("/api/admin/boost"),
             apiFetch("/api/admin/orders"),
-            apiFetch("/api/admin/plugin/releases")
+            apiFetch("/api/admin/plugin/releases"),
+            apiFetch("/api/admin/coin-logs")
         ]);
         if (kRes.status === 401) return false;
 
@@ -183,6 +186,11 @@
             allCustomers = Array.isArray(cRes.data.customers) ? cRes.data.customers : [];
             renderCustomersTable();
             populateEmailDatalist();
+            updateGiveCoinPreview();
+        }
+        if (clRes.ok) {
+            allAdminCoinLogs = Array.isArray(clRes.data.logs) ? clRes.data.logs : [];
+            renderAdminCoinLogs();
         }
         if (sRes.ok) {
             allSellers = Array.isArray(sRes.data.sellers) ? sRes.data.sellers : [];
@@ -380,7 +388,7 @@
                 <td>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                         <button type="button" class="btn btn-primary btn-sm" data-quick-key="${esc(c.email)}" data-quick-user="${esc(c.username)}">➕ Cấp Key</button>
-                        <button type="button" class="btn btn-outline btn-sm" data-quick-coin="${esc(c.email)}">🪙 Coin</button>
+                        <button type="button" class="btn btn-success btn-sm" data-quick-coin="${esc(c.email)}">🪙 Give Coin</button>
                         <button type="button" class="btn ${isSeller ? "btn-danger" : "btn-sky"} btn-sm" data-toggle-seller="${esc(c.email)}" data-is-seller="${isSeller ? "1" : "0"}">${isSeller ? "Gỡ Seller" : "⭐ Cấp Seller"}</button>
                     </div>
                 </td>
@@ -395,10 +403,13 @@
         });
         tbody.querySelectorAll("[data-quick-coin]").forEach(btn => {
             btn.addEventListener("click", () => {
-                document.getElementById("coinEmailInput").value = btn.dataset.quickCoin;
-                document.getElementById("coinDeltaInput").value = "";
-                document.getElementById("coinDescInput").value = "";
-                openModal("adjustCoinModal");
+                const email = btn.dataset.quickCoin;
+                switchTab("givecoin");
+                const targetInp = document.getElementById("giveCoinTargetInput");
+                if (targetInp) targetInp.value = email;
+                setGiveCoinMode("add");
+                updateGiveCoinPreview();
+                document.getElementById("giveCoinAmountInput")?.focus();
             });
         });
         tbody.querySelectorAll("[data-toggle-seller]").forEach(btn => {
@@ -417,6 +428,102 @@
                 } finally { btn.disabled = false; }
             });
         });
+    }
+
+    // ==================== TAB 2A: GIVE COIN ====================
+
+    function findCustomerByIdentifier(raw) {
+        const q = String(raw || "").trim().toLowerCase();
+        if (!q) return null;
+        return allCustomers.find(c =>
+            String(c.email || "").toLowerCase() === q ||
+            String(c.username || "").toLowerCase() === q
+        ) || null;
+    }
+
+    function setGiveCoinMode(mode) {
+        giveCoinMode = mode === "sub" ? "sub" : "add";
+        const addBtn = document.getElementById("giveCoinModeAdd");
+        const subBtn = document.getElementById("giveCoinModeSub");
+        const submitBtn = document.getElementById("giveCoinSubmitBtn");
+        if (addBtn) {
+            addBtn.className = giveCoinMode === "add" ? "btn btn-success" : "btn btn-secondary";
+        }
+        if (subBtn) {
+            subBtn.className = giveCoinMode === "sub" ? "btn btn-danger" : "btn btn-secondary";
+        }
+        if (submitBtn) {
+            submitBtn.textContent = giveCoinMode === "add"
+                ? "🪙 Xác Nhận Give Coin Ngay"
+                : "➖ Xác Nhận Trừ Coin Tài Khoản";
+        }
+        updateGiveCoinPreview();
+    }
+
+    function updateGiveCoinPreview() {
+        const targetInp = document.getElementById("giveCoinTargetInput");
+        const amountInp = document.getElementById("giveCoinAmountInput");
+        const targetPrev = document.getElementById("giveCoinTargetPreview");
+        const balPrev = document.getElementById("giveCoinBalancePreview");
+        if (!targetInp || !targetPrev || !balPrev) return;
+
+        const rawTarget = targetInp.value.trim();
+        const amt = Math.max(0, Math.trunc(Number(amountInp?.value || 0)));
+        const found = findCustomerByIdentifier(rawTarget);
+
+        if (!rawTarget) {
+            targetPrev.innerHTML = `Chọn từ gợi ý hoặc gõ Gmail / Username khách hàng.`;
+            balPrev.textContent = "";
+            return;
+        }
+        if (!found) {
+            targetPrev.innerHTML = `<span style="color:#FCA5A5;">Chưa khớp khách trong danh sách (vẫn có thể bấm xác nhận để máy chủ kiểm tra trực tiếp).</span>`;
+            balPrev.textContent = amt > 0
+                ? `${giveCoinMode === "add" ? "Sẽ cộng" : "Sẽ trừ"}: ${giveCoinMode === "add" ? "+" : "-"}${amt.toLocaleString("vi-VN")} Coin`
+                : "";
+            return;
+        }
+
+        const cur = Number(found.coin_balance || 0);
+        targetPrev.innerHTML = `<span style="color:#6EE7B7;">✅ Đã tìm thấy: <strong>${esc(found.username)}</strong> (${esc(found.email)}) — Hiện có <strong class="mono">${cur.toLocaleString("vi-VN")} Coin</strong></span>`;
+
+        if (amt > 0) {
+            const delta = giveCoinMode === "add" ? amt : -amt;
+            const after = cur + delta;
+            if (after < 0) {
+                balPrev.innerHTML = `<span style="color:#FCA5A5;">⚠️ Không đủ Coin để trừ (${cur.toLocaleString("vi-VN")} - ${amt.toLocaleString("vi-VN")} &lt; 0)!</span>`;
+            } else {
+                balPrev.innerHTML = `Số dư sau khi ${giveCoinMode === "add" ? "Give" : "trừ"}: <span class="mono" style="color:#6EE7B7;">${after.toLocaleString("vi-VN")} Coin</span> (${delta > 0 ? "+" : ""}${delta.toLocaleString("vi-VN")} Coin)`;
+            }
+        } else {
+            balPrev.textContent = "";
+        }
+    }
+
+    function renderAdminCoinLogs() {
+        const tbody = document.getElementById("adminCoinLogsTableBody");
+        if (!tbody) return;
+        if (!allAdminCoinLogs.length) {
+            tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:28px; color:var(--text-muted);">Chưa có lịch sử Admin Give Coin nào.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = allAdminCoinLogs.map(log => {
+            const d = Number(log.delta_coin || 0);
+            const isPos = d >= 0;
+            return `<tr>
+                <td class="mono" style="color:var(--text-muted);">#${Number(log.id)}</td>
+                <td>
+                    <strong>${esc(log.username || "—")}</strong>
+                    ${log.email ? `<div><span class="email-pill">📧 ${esc(log.email)}</span></div>` : ""}
+                </td>
+                <td class="mono" style="font-weight:800; color:${isPos ? "#6EE7B7" : "#FCA5A5"};">
+                    ${isPos ? "+" : ""}${d.toLocaleString("vi-VN")} Coin
+                </td>
+                <td class="mono" style="color:var(--gold); font-weight:700;">${Number(log.balance_after || 0).toLocaleString("vi-VN")} Coin</td>
+                <td style="font-size:12.5px;">${esc(log.description || "—")}</td>
+                <td style="font-size:12px; color:var(--text-muted);">${esc(fmtDate(log.created_at))}</td>
+            </tr>`;
+        }).join("");
     }
 
     // ==================== TAB 2B: SELLERS ====================
@@ -907,7 +1014,57 @@
         document.getElementById("refreshAllBtn").addEventListener("click", loadAllData);
         document.getElementById("refreshCustomersBtn").addEventListener("click", loadAllData);
         document.getElementById("refreshSellersBtn")?.addEventListener("click", loadAllData);
+        document.getElementById("refreshCoinLogsBtn")?.addEventListener("click", loadAllData);
         document.getElementById("refreshBoostBtn")?.addEventListener("click", loadAllData);
+
+        // Give Coin tab controls
+        document.querySelectorAll("[data-give-mode]").forEach(btn => {
+            btn.addEventListener("click", () => setGiveCoinMode(btn.dataset.giveMode));
+        });
+        document.querySelectorAll("[data-give-preset]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const inp = document.getElementById("giveCoinAmountInput");
+                if (inp) {
+                    inp.value = btn.dataset.givePreset;
+                    updateGiveCoinPreview();
+                }
+            });
+        });
+        document.getElementById("giveCoinTargetInput")?.addEventListener("input", updateGiveCoinPreview);
+        document.getElementById("giveCoinAmountInput")?.addEventListener("input", updateGiveCoinPreview);
+
+        document.getElementById("giveCoinPageForm")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const identifier = document.getElementById("giveCoinTargetInput").value.trim();
+            const rawAmt = Math.trunc(Number(document.getElementById("giveCoinAmountInput").value || 0));
+            const note = document.getElementById("giveCoinNoteInput").value.trim();
+            if (!identifier) { showToast("Vui lòng nhập Gmail hoặc Username tài khoản khách!", "error"); return; }
+            if (!Number.isFinite(rawAmt) || rawAmt <= 0) { showToast("Số lượng Coin phải lớn hơn 0!", "error"); return; }
+
+            const deltaCoin = giveCoinMode === "sub" ? -rawAmt : rawAmt;
+            const actionWord = deltaCoin > 0 ? `Give +${rawAmt.toLocaleString("vi-VN")} Coin` : `trừ -${rawAmt.toLocaleString("vi-VN")} Coin`;
+            if (!confirm(`Xác nhận ${actionWord} cho tài khoản "${identifier}"?`)) return;
+
+            const btn = document.getElementById("giveCoinSubmitBtn");
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = "Đang xử lý...";
+            try {
+                const res = await apiFetch("/api/admin/customers/adjust-coin", {
+                    method: "POST",
+                    body: { identifier, email: identifier, delta_coin: deltaCoin, description: note }
+                });
+                showToast(res.data.message || (res.ok ? "Đã cập nhật Coin!" : "Lỗi cập nhật Coin!"), res.ok ? "success" : "error");
+                if (res.ok) {
+                    document.getElementById("giveCoinAmountInput").value = "";
+                    document.getElementById("giveCoinNoteInput").value = "";
+                    await loadAllData();
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        });
         document.getElementById("refreshOrdersBtn").addEventListener("click", loadAllData);
 
         // Auto-sync Boost Coin price from VND

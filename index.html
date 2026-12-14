@@ -77,7 +77,8 @@
             <!-- Điều hướng Tab -->
             <div class="tabs-bar">
                 <button type="button" class="tab-btn active" data-tab="keys">🔑 Quản Lý Keys</button>
-                <button type="button" class="tab-btn" data-tab="customers">👥 Khách Hàng &amp; Coin</button>
+                <button type="button" class="tab-btn" data-tab="customers">👥 Khách Hàng</button>
+                <button type="button" class="tab-btn" data-tab="givecoin">🪙 Give Coin</button>
                 <button type="button" class="tab-btn" data-tab="sellers">🏪 Quản Lý Seller (<span id="sellersTabBadge">0</span>)</button>
                 <button type="button" class="tab-btn" data-tab="boost">🚀 Boost Discord (<span id="boostPendingTabBadge">0</span>)</button>
                 <button type="button" class="tab-btn" data-tab="orders">💳 Duyệt Đơn VietQR (<span id="pendingOrdersTabBadge">0</span>)</button>
@@ -135,6 +136,81 @@
                         </thead>
                         <tbody id="customersTableBody">
                             <tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Đang tải danh sách khách hàng...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            <!-- TAB 2A: GIVE COIN CHO TÀI KHOẢN KHÁCH -->
+            <section id="pane-givecoin" class="tab-pane">
+                <div class="panel-box" style="margin-bottom: 18px;">
+                    <h2 style="font-size: 18px; font-weight: 800; color: var(--gold); margin-bottom: 6px;">🪙 Give / Điều Chỉnh Coin Cho Tài Khoản Khách</h2>
+                    <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 16px;">
+                        Nhập <strong>Gmail</strong> hoặc <strong>Tên tài khoản (Username)</strong> đã đăng ký trên <strong>store.tovasmp.net</strong> để cộng (Give) hoặc trừ Coin ngay lập tức vào ví khách hàng.
+                    </p>
+
+                    <form id="giveCoinPageForm">
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="giveCoinTargetInput">Gmail hoặc Username tài khoản khách <span style="color:#F87171;">*</span></label>
+                                <input type="text" id="giveCoinTargetInput" class="form-input" list="customerEmailDatalist" placeholder="khachhang@gmail.com hoặc username" required>
+                                <div id="giveCoinTargetPreview" style="font-size: 12px; margin-top: 6px; color: var(--text-muted);">Chọn từ gợi ý hoặc gõ Gmail / Username khách hàng.</div>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label>Chế độ thao tác</label>
+                                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                                    <button type="button" class="btn btn-success" id="giveCoinModeAdd" data-give-mode="add">➕ Give Coin (Cộng)</button>
+                                    <button type="button" class="btn btn-secondary" id="giveCoinModeSub" data-give-mode="sub">➖ Trừ Coin</button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-bottom: 12px;">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="giveCoinAmountInput">Số lượng Coin <span style="color:#F87171;">*</span></label>
+                                <input type="number" id="giveCoinAmountInput" class="form-input mono" min="1" max="1000000000" step="1000" placeholder="VD: 100000" required>
+                                <div class="preset-row" style="margin-top: 8px;">
+                                    <button type="button" class="preset-chip" data-give-preset="10000">+10.000</button>
+                                    <button type="button" class="preset-chip" data-give-preset="50000">+50.000</button>
+                                    <button type="button" class="preset-chip" data-give-preset="100000">+100.000</button>
+                                    <button type="button" class="preset-chip" data-give-preset="200000">+200.000</button>
+                                    <button type="button" class="preset-chip" data-give-preset="500000">+500.000</button>
+                                    <button type="button" class="preset-chip" data-give-preset="1000000">+1.000.000</button>
+                                </div>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="giveCoinNoteInput">Lý do / Ghi chú (hiện trong lịch sử của khách)</label>
+                                <input type="text" id="giveCoinNoteInput" class="form-input" placeholder="VD: Admin tặng Coin sự kiện / Hỗ trợ nạp thủ công">
+                                <div id="giveCoinBalancePreview" style="font-size: 12.5px; margin-top: 10px; color: #FDE68A; font-weight: 700;"></div>
+                            </div>
+                        </div>
+
+                        <button type="submit" id="giveCoinSubmitBtn" class="btn btn-primary btn-block" style="padding: 12px; font-size: 14.5px;">
+                            🪙 Xác Nhận Give Coin Ngay
+                        </button>
+                    </form>
+                </div>
+
+                <div class="toolbar">
+                    <div style="font-size: 14px; font-weight: 700; color: var(--gold);">📜 Lịch Sử Admin Give / Trừ Coin Gần Đây</div>
+                    <button type="button" class="btn btn-secondary" id="refreshCoinLogsBtn">🔄 Làm mới lịch sử</button>
+                </div>
+                <div class="table-wrap">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>#ID</th>
+                                <th>Tài khoản khách</th>
+                                <th>Biến động Coin</th>
+                                <th>Số dư sau GD</th>
+                                <th>Ghi chú</th>
+                                <th>Thời gian</th>
+                            </tr>
+                        </thead>
+                        <tbody id="adminCoinLogsTableBody">
+                            <tr><td colspan="6" style="text-align:center; padding:28px; color:var(--text-muted);">Chưa có lịch sử Admin Give Coin nào.</td></tr>
                         </tbody>
                     </table>
                 </div>
