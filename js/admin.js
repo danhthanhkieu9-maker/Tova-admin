@@ -8,6 +8,8 @@
     let allKeys = [];
     let allCustomers = [];
     let allSellers = [];
+    let allBoostPackages = [];
+    let allBoostOrders = [];
     let allOrders = [];
     let allReleases = [];
     const revealedSids = new Set();
@@ -163,10 +165,11 @@
     // ==================== LOAD ALL SYNCED DATA ====================
 
     async function loadAllData() {
-        const [kRes, cRes, sRes, oRes, rRes] = await Promise.all([
+        const [kRes, cRes, sRes, bRes, oRes, rRes] = await Promise.all([
             apiFetch("/api/admin/keys"),
             apiFetch("/api/admin/customers"),
             apiFetch("/api/admin/sellers"),
+            apiFetch("/api/admin/boost"),
             apiFetch("/api/admin/orders"),
             apiFetch("/api/admin/plugin/releases")
         ]);
@@ -186,6 +189,13 @@
             const sb = document.getElementById("sellersTabBadge");
             if (sb) sb.textContent = String(allSellers.length);
             renderSellersTable();
+        }
+        if (bRes.ok) {
+            allBoostPackages = Array.isArray(bRes.data.packages) ? bRes.data.packages : [];
+            allBoostOrders = Array.isArray(bRes.data.orders) ? bRes.data.orders : [];
+            const bb = document.getElementById("boostPendingTabBadge");
+            if (bb) bb.textContent = String(allBoostOrders.filter(o => o.boost_status === "PROCESSING").length);
+            renderBoostSection();
         }
         if (oRes.ok) {
             allOrders = Array.isArray(oRes.data.orders) ? oRes.data.orders : [];
@@ -452,6 +462,125 @@
         });
     }
 
+    // ==================== TAB 2C: BOOST SERVER DISCORD ====================
+
+    function renderBoostSection() {
+        const ordBody = document.getElementById("boostOrdersTableBody");
+        const pkgBody = document.getElementById("boostPackagesTableBody");
+
+        if (ordBody) {
+            if (!allBoostOrders.length) {
+                ordBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:28px; color:var(--text-muted);">Chưa có đơn Boost Server Discord nào.</td></tr>`;
+            } else {
+                const statusBadge = (st) => {
+                    if (st === "COMPLETED") return `<span class="badge badge-ACTIVE">✅ Đã Boost xong</span>`;
+                    if (st === "PROCESSING") return `<span class="badge badge-PENDING">🚀 Đang chờ Boost</span>`;
+                    return `<span class="badge badge-EXPIRED">⏳ Chờ khách gửi link</span>`;
+                };
+                ordBody.innerHTML = allBoostOrders.map(o => {
+                    const linkHtml = o.discord_invite_url
+                        ? `<div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
+                               <a href="${esc(o.discord_invite_url)}" target="_blank" rel="noopener noreferrer" class="mono" style="color:#7DD3FC; word-break:break-all; font-size:12px;">${esc(o.discord_invite_url)}</a>
+                               <button type="button" class="btn btn-secondary btn-sm" data-copy-boost-link="${esc(o.discord_invite_url)}">📋 Copy</button>
+                           </div>
+                           ${o.buyer_note ? `<div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">Ghi chú: ${esc(o.buyer_note)}</div>` : ""}`
+                        : `<span style="color:var(--text-muted); font-size:12px;">Khách chưa dán link Discord</span>`;
+
+                    let actionHtml = "";
+                    if (o.boost_status === "PROCESSING") {
+                        actionHtml = `<button type="button" class="btn btn-success btn-sm" data-approve-boost="${esc(o.order_code)}">✅ Duyệt đã Boost xong</button>`;
+                    } else if (o.boost_status === "COMPLETED") {
+                        actionHtml = `<div style="color:#6EE7B7; font-size:12px; font-weight:700;">Hoàn tất (${esc(o.approved_by || "Admin")})</div>
+                                      <div style="font-size:11px; color:var(--text-muted);">${esc(fmtDate(o.approved_at))}</div>`;
+                    } else {
+                        actionHtml = `<span style="color:var(--text-muted); font-size:12px;">Chờ link từ khách</span>`;
+                    }
+
+                    return `<tr>
+                        <td class="mono" style="color:var(--gold); font-weight:700;">
+                            ${esc(o.order_code)}
+                            <div style="font-size:11px; color:var(--text-muted);">${esc(o.payment_method === "COIN" ? "Ví Coin" : "Bank")} • ${Number(o.amount_vnd || 0).toLocaleString("vi-VN")}đ</div>
+                        </td>
+                        <td>
+                            <strong>${esc(o.buyer_username || "—")}</strong>
+                            ${o.buyer_email ? `<div><span class="email-pill">📧 ${esc(o.buyer_email)}</span></div>` : ""}
+                        </td>
+                        <td>
+                            <strong>${esc(o.package_title)}</strong>
+                            <div style="font-size:12px; color:#FDE68A;">${Number(o.boost_count || 14)} Boost • ${esc(o.duration_label)}</div>
+                        </td>
+                        <td>${linkHtml}</td>
+                        <td>
+                            ${statusBadge(o.boost_status)}
+                            <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${esc(fmtDate(o.link_submitted_at || o.paid_at))}</div>
+                        </td>
+                        <td>${actionHtml}</td>
+                    </tr>`;
+                }).join("");
+
+                ordBody.querySelectorAll("[data-copy-boost-link]").forEach(btn => {
+                    btn.addEventListener("click", () => copyText(btn.dataset.copyBoostLink, "Link Server Discord"));
+                });
+                ordBody.querySelectorAll("[data-approve-boost]").forEach(btn => {
+                    btn.addEventListener("click", async () => {
+                        const code = btn.dataset.approveBoost;
+                        if (!confirm(`Xác nhận đã Boost xong server Discord cho đơn ${code}?`)) return;
+                        const orig = btn.textContent;
+                        btn.disabled = true;
+                        btn.textContent = "Đang duyệt...";
+                        try {
+                            const r = await apiFetch("/api/admin/boost/approve", {
+                                method: "POST",
+                                body: { order_code: code }
+                            });
+                            showToast(r.data.message || (r.ok ? "Đã duyệt hoàn tất!" : "Lỗi duyệt!"), r.ok ? "success" : "error");
+                            if (r.ok) await loadAllData();
+                        } finally {
+                            if (document.body.contains(btn)) { btn.disabled = false; btn.textContent = orig; }
+                        }
+                    });
+                });
+            }
+        }
+
+        if (pkgBody) {
+            if (!allBoostPackages.length) {
+                pkgBody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--text-muted);">Chưa có gói Boost nào đang bán.</td></tr>`;
+            } else {
+                pkgBody.innerHTML = allBoostPackages.map(p => `<tr>
+                    <td class="mono">#${Number(p.id)}</td>
+                    <td>
+                        <strong>${esc(p.title)}</strong>
+                        ${p.description ? `<div style="font-size:11.5px; color:var(--text-muted);">${esc(p.description)}</div>` : ""}
+                    </td>
+                    <td><span class="badge badge-ACTIVE">${Number(p.boost_count)} Boost • ${esc(p.duration_label)}</span></td>
+                    <td class="mono" style="color:var(--gold); font-weight:700;">
+                        ${Number(p.price_vnd || 0).toLocaleString("vi-VN")}đ / ${Number(p.price_coin || 0).toLocaleString("vi-VN")} Coin
+                    </td>
+                    <td>${esc(p.seller_name || p.seller_email || "Admin")}</td>
+                    <td>
+                        <button type="button" class="btn btn-danger btn-sm" data-del-boost-pkg="${Number(p.id)}" data-del-boost-title="${esc(p.title)}">🗑️ Gỡ gói</button>
+                    </td>
+                </tr>`).join("");
+
+                pkgBody.querySelectorAll("[data-del-boost-pkg]").forEach(btn => {
+                    btn.addEventListener("click", async () => {
+                        if (!confirm(`Gỡ gói Boost "${btn.dataset.delBoostTitle}" khỏi trang chủ?`)) return;
+                        btn.disabled = true;
+                        try {
+                            const r = await apiFetch("/api/admin/boost/packages/delete", {
+                                method: "POST",
+                                body: { package_id: Number(btn.dataset.delBoostPkg) }
+                            });
+                            showToast(r.data.message || "Đã gỡ gói!", r.ok ? "success" : "error");
+                            if (r.ok) await loadAllData();
+                        } finally { btn.disabled = false; }
+                    });
+                });
+            }
+        }
+    }
+
     // ==================== TAB 3: ORDERS ====================
 
     function renderOrdersTable() {
@@ -461,7 +590,7 @@
             tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Chưa có đơn VietQR nào.</td></tr>`;
             return;
         }
-        const typeMap = { TOPUP_COIN: "Nạp Coin", DIRECT_BUY: "Mua nhanh Bank", DIRECT_RENEW: "Gia hạn Bank", BUY_LISTING: "Mua Acc / Pack (Bank)" };
+        const typeMap = { TOPUP_COIN: "Nạp Coin", DIRECT_BUY: "Mua nhanh Bank", DIRECT_RENEW: "Gia hạn Bank", BUY_LISTING: "Mua Acc / Pack (Bank)", BUY_BOOST: "Boost Discord (Bank)" };
         tbody.innerHTML = allOrders.map(o => {
             const st = String(o.status || "PENDING").toUpperCase();
             return `<tr>
@@ -778,7 +907,52 @@
         document.getElementById("refreshAllBtn").addEventListener("click", loadAllData);
         document.getElementById("refreshCustomersBtn").addEventListener("click", loadAllData);
         document.getElementById("refreshSellersBtn")?.addEventListener("click", loadAllData);
+        document.getElementById("refreshBoostBtn")?.addEventListener("click", loadAllData);
         document.getElementById("refreshOrdersBtn").addEventListener("click", loadAllData);
+
+        // Auto-sync Boost Coin price from VND
+        document.getElementById("boostPriceVndInput")?.addEventListener("input", (e) => {
+            const coinInp = document.getElementById("boostPriceCoinInput");
+            if (coinInp && !coinInp.dataset.touched) {
+                coinInp.value = e.target.value;
+            }
+        });
+        document.getElementById("boostPriceCoinInput")?.addEventListener("input", (e) => {
+            e.target.dataset.touched = "1";
+        });
+
+        // Add Boost Package form submit
+        document.getElementById("addBoostPkgForm")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const btn = document.getElementById("addBoostPkgSubmit");
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = "Đang đăng...";
+            try {
+                const res = await apiFetch("/api/admin/boost/packages/create", {
+                    method: "POST",
+                    body: {
+                        title: document.getElementById("boostTitleInput").value.trim(),
+                        boost_count: Number(document.getElementById("boostCountInput").value),
+                        duration_label: document.getElementById("boostDurationInput").value.trim(),
+                        price_vnd: Number(document.getElementById("boostPriceVndInput").value),
+                        price_coin: Number(document.getElementById("boostPriceCoinInput").value),
+                        description: document.getElementById("boostDescInput").value.trim()
+                    }
+                });
+                showToast(res.data.message || (res.ok ? "Đã thêm gói Boost!" : "Lỗi!"), res.ok ? "success" : "error");
+                if (res.ok) {
+                    document.getElementById("addBoostPkgForm").reset();
+                    document.getElementById("boostCountInput").value = "14";
+                    document.getElementById("boostDurationInput").value = "1 Tháng";
+                    delete document.getElementById("boostPriceCoinInput").dataset.touched;
+                    await loadAllData();
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        });
 
         // Add Seller form submit
         document.getElementById("addSellerForm")?.addEventListener("submit", async (e) => {
