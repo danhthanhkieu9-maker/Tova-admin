@@ -7,6 +7,7 @@
 
     let allKeys = [];
     let allCustomers = [];
+    let allSellers = [];
     let allOrders = [];
     let allReleases = [];
     const revealedSids = new Set();
@@ -162,9 +163,10 @@
     // ==================== LOAD ALL SYNCED DATA ====================
 
     async function loadAllData() {
-        const [kRes, cRes, oRes, rRes] = await Promise.all([
+        const [kRes, cRes, sRes, oRes, rRes] = await Promise.all([
             apiFetch("/api/admin/keys"),
             apiFetch("/api/admin/customers"),
+            apiFetch("/api/admin/sellers"),
             apiFetch("/api/admin/orders"),
             apiFetch("/api/admin/plugin/releases")
         ]);
@@ -178,6 +180,12 @@
             allCustomers = Array.isArray(cRes.data.customers) ? cRes.data.customers : [];
             renderCustomersTable();
             populateEmailDatalist();
+        }
+        if (sRes.ok) {
+            allSellers = Array.isArray(sRes.data.sellers) ? sRes.data.sellers : [];
+            const sb = document.getElementById("sellersTabBadge");
+            if (sb) sb.textContent = String(allSellers.length);
+            renderSellersTable();
         }
         if (oRes.ok) {
             allOrders = Array.isArray(oRes.data.orders) ? oRes.data.orders : [];
@@ -346,10 +354,15 @@
             tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Chưa có tài khoản khách nào đăng ký trên store.tovasmp.net.</td></tr>`;
             return;
         }
-        tbody.innerHTML = list.map(c => `
+        tbody.innerHTML = list.map(c => {
+            const isSeller = Number(c.is_seller || 0) === 1;
+            return `
             <tr>
                 <td class="mono" style="color:var(--text-muted);">#${Number(c.id)}</td>
-                <td><strong>${esc(c.username)}</strong></td>
+                <td>
+                    <strong>${esc(c.username)}</strong>
+                    ${isSeller ? ` <span class="badge badge-ACTIVE" style="margin-left:4px;">⭐ SELLER</span>` : ""}
+                </td>
                 <td><span class="email-pill">📧 ${esc(c.email)}</span></td>
                 <td class="mono" style="color:var(--gold); font-weight:700;">${Number(c.coin_balance || 0).toLocaleString("vi-VN")} Coin</td>
                 <td class="mono">${Number(c.key_count || 0)} Key</td>
@@ -357,11 +370,13 @@
                 <td>
                     <div style="display:flex; gap:6px; flex-wrap:wrap;">
                         <button type="button" class="btn btn-primary btn-sm" data-quick-key="${esc(c.email)}" data-quick-user="${esc(c.username)}">➕ Cấp Key</button>
-                        <button type="button" class="btn btn-outline btn-sm" data-quick-coin="${esc(c.email)}">🪙 Cộng/Trừ Coin</button>
+                        <button type="button" class="btn btn-outline btn-sm" data-quick-coin="${esc(c.email)}">🪙 Coin</button>
+                        <button type="button" class="btn ${isSeller ? "btn-danger" : "btn-sky"} btn-sm" data-toggle-seller="${esc(c.email)}" data-is-seller="${isSeller ? "1" : "0"}">${isSeller ? "Gỡ Seller" : "⭐ Cấp Seller"}</button>
                     </div>
                 </td>
             </tr>
-        `).join("");
+        `;
+        }).join("");
 
         tbody.querySelectorAll("[data-quick-key]").forEach(btn => {
             btn.addEventListener("click", () => {
@@ -376,6 +391,65 @@
                 openModal("adjustCoinModal");
             });
         });
+        tbody.querySelectorAll("[data-toggle-seller]").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                const email = btn.dataset.toggleSeller;
+                const removing = btn.dataset.isSeller === "1";
+                if (removing && !confirm(`Gỡ quyền Seller của Gmail ${email}?`)) return;
+                btn.disabled = true;
+                try {
+                    const r = await apiFetch(removing ? "/api/admin/sellers/remove" : "/api/admin/sellers/add", {
+                        method: "POST",
+                        body: { email }
+                    });
+                    showToast(r.data.message || (r.ok ? "Đã cập nhật quyền Seller!" : "Lỗi!"), r.ok ? "success" : "error");
+                    if (r.ok) await loadAllData();
+                } finally { btn.disabled = false; }
+            });
+        });
+    }
+
+    // ==================== TAB 2B: SELLERS ====================
+
+    function renderSellersTable() {
+        const tbody = document.getElementById("sellersTableBody");
+        if (!tbody) return;
+        const q = (document.getElementById("sellerSearchInput")?.value || "").trim().toLowerCase();
+        const list = !q ? allSellers : allSellers.filter(s =>
+            String(s.email || "").toLowerCase().includes(q) ||
+            String(s.username || "").toLowerCase().includes(q) ||
+            String(s.note || "").toLowerCase().includes(q)
+        );
+        if (!list.length) {
+            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Chưa có Gmail nào được cấp quyền Seller. Nhập Gmail ở khung phía trên để thêm!</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = list.map(s => `
+            <tr>
+                <td class="mono" style="color:var(--text-muted);">#${Number(s.id)}</td>
+                <td><span class="email-pill">📧 ${esc(s.email)}</span></td>
+                <td>${s.username ? `<strong>${esc(s.username)}</strong>` : `<span style="color:var(--text-dim); font-style:italic;">Chưa đăng ký Store</span>`}</td>
+                <td class="mono">${Number(s.active_listings || 0)} đang bán • ${Number(s.sold_listings || 0)} đã bán</td>
+                <td style="font-size:12.5px; color:var(--text-muted);">${esc(s.note || "—")}</td>
+                <td>${esc(fmtDate(s.added_at))}</td>
+                <td>
+                    <button type="button" class="btn btn-danger btn-sm" data-remove-seller="${esc(s.email)}">🗑️ Gỡ Seller</button>
+                </td>
+            </tr>
+        `).join("");
+
+        tbody.querySelectorAll("[data-remove-seller]").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                const email = btn.dataset.removeSeller;
+                if (!confirm(`Chắc chắn gỡ quyền Seller của ${email}?`)) return;
+                btn.disabled = true;
+                try {
+                    const r = await apiFetch("/api/admin/sellers/remove", { method: "POST", body: { email } });
+                    showToast(r.data.message || "Đã gỡ quyền Seller!", r.ok ? "success" : "error");
+                    if (r.ok) await loadAllData();
+                } finally { btn.disabled = false; }
+            });
+        });
     }
 
     // ==================== TAB 3: ORDERS ====================
@@ -387,7 +461,7 @@
             tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:32px; color:var(--text-muted);">Chưa có đơn VietQR nào.</td></tr>`;
             return;
         }
-        const typeMap = { TOPUP_COIN: "Nạp Coin", DIRECT_BUY: "Mua nhanh Bank", DIRECT_RENEW: "Gia hạn Bank" };
+        const typeMap = { TOPUP_COIN: "Nạp Coin", DIRECT_BUY: "Mua nhanh Bank", DIRECT_RENEW: "Gia hạn Bank", BUY_LISTING: "Mua Acc / Pack (Bank)" };
         tbody.innerHTML = allOrders.map(o => {
             const st = String(o.status || "PENDING").toUpperCase();
             return `<tr>
@@ -700,9 +774,40 @@
         // Search & Refresh
         document.getElementById("keySearchInput").addEventListener("input", renderKeysTable);
         document.getElementById("customerSearchInput").addEventListener("input", renderCustomersTable);
+        document.getElementById("sellerSearchInput")?.addEventListener("input", renderSellersTable);
         document.getElementById("refreshAllBtn").addEventListener("click", loadAllData);
         document.getElementById("refreshCustomersBtn").addEventListener("click", loadAllData);
+        document.getElementById("refreshSellersBtn")?.addEventListener("click", loadAllData);
         document.getElementById("refreshOrdersBtn").addEventListener("click", loadAllData);
+
+        // Add Seller form submit
+        document.getElementById("addSellerForm")?.addEventListener("submit", async (e) => {
+            e.preventDefault();
+            const emailInp = document.getElementById("sellerEmailInput");
+            const noteInp = document.getElementById("sellerNoteInput");
+            const btn = document.getElementById("addSellerSubmit");
+            const email = emailInp.value.trim();
+            const note = noteInp.value.trim();
+            if (!email) return;
+            const orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = "Đang lưu...";
+            try {
+                const res = await apiFetch("/api/admin/sellers/add", {
+                    method: "POST",
+                    body: { email, note }
+                });
+                showToast(res.data.message || (res.ok ? "Đã thêm Seller!" : "Lỗi!"), res.ok ? "success" : "error");
+                if (res.ok) {
+                    emailInp.value = "";
+                    noteInp.value = "";
+                    await loadAllData();
+                }
+            } finally {
+                btn.disabled = false;
+                btn.textContent = orig;
+            }
+        });
         document.getElementById("openCreateKeyBtn").addEventListener("click", () => openCreateKeyModal());
         document.getElementById("filterLeakBtn").addEventListener("click", () => {
             switchTab("keys");
